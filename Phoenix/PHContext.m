@@ -48,7 +48,6 @@ static NSString *const PHContextNotificationDebugCategoryIdentifier = @"DEBUG_CA
     if (self = [super init]) {
         self.primaryConfigurationPath = [self resolvePrimaryConfigurationPath];
         self.configurationPaths = [NSMutableSet set];
-        self.observer = [PHAccessibilityObserver observer];
         self.monitor = [PHGlobalEventMonitor monitor];
         self.storage = [PHStorage storage];
     }

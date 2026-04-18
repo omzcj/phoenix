@@ -10,5 +10,6 @@
 
 + (instancetype)new NS_UNAVAILABLE;
 + (instancetype)observer;
++ (void)enableIfNeededForNotification:(NSString *)notification;
 
 @end

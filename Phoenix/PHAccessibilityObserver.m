@@ -16,6 +16,26 @@
 @implementation PHAccessibilityObserver
 
 static NSString *const NSWorkspaceRunningApplicationsKeyPath = @"runningApplications";
+static PHAccessibilityObserver *PHSharedAccessibilityObserver;
+
++ (NSArray<NSString *> *)observedNotifications {
+    static NSArray<NSString *> *notifications;
+
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        notifications = @[
+            NSAccessibilityWindowCreatedNotification,
+            NSAccessibilityUIElementDestroyedNotification,
+            NSAccessibilityFocusedWindowChangedNotification,
+            NSAccessibilityWindowMovedNotification,
+            NSAccessibilityWindowResizedNotification,
+            NSAccessibilityWindowMiniaturizedNotification,
+            NSAccessibilityWindowDeminiaturizedNotification
+        ];
+    });
+
+    return notifications;
+}
 
 #pragma mark - Initialising
 
@@ -40,6 +60,17 @@ static NSString *const NSWorkspaceRunningApplicationsKeyPath = @"runningApplicat
     return [[self alloc] init];
 }
 
++ (void)enableIfNeededForNotification:(NSString *)notification {
+    if (![[self observedNotifications] containsObject:notification]) {
+        return;
+    }
+
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        PHSharedAccessibilityObserver = [self observer];
+    });
+}
+
 #pragma mark - Deallocing
 
 - (void)dealloc {
@@ -48,8 +79,18 @@ static NSString *const NSWorkspaceRunningApplicationsKeyPath = @"runningApplicat
 
 #pragma mark - Observing
 
+- (BOOL)shouldObserveApp:(NSRunningApplication *)app {
+    return app.processIdentifier > 0 && !app.terminated &&
+           app.activationPolicy == NSApplicationActivationPolicyRegular &&
+           ![app.bundleIdentifier isEqualToString:[NSBundle mainBundle].bundleIdentifier];
+}
+
 - (void)observeApps:(NSArray<NSRunningApplication *> *)apps {
     for (NSRunningApplication *app in apps) {
+        if (![self shouldObserveApp:app]) {
+            continue;
+        }
+
         self.observers[@(app.processIdentifier)] = [[PHAXObserver alloc] initWithApp:app];
     }
 }

@@ -6,6 +6,7 @@
 
 #import "PHEventHandler.h"
 #import "PHAXObserver.h"
+#import "PHAccessibilityObserver.h"
 #import "PHApp.h"
 #import "PHEventTranslator.h"
 #import "PHGlobalEventMonitor.h"
@@ -36,6 +37,7 @@
 
         // Observe event notification
         self.notificationCenter = [PHEventTranslator notificationCenterForNotification:self.notification];
+        [PHAccessibilityObserver enableIfNeededForNotification:self.notification];
 
         [self.notificationCenter addObserver:self
                                     selector:@selector(didReceiveNotification:)
