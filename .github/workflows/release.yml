@@ -1,0 +1,117 @@
+name: Release Phoenix
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.7.0
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build universal app
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace Phoenix.xcworkspace \
+            -scheme Phoenix \
+            -configuration Release \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGN_IDENTITY=- \
+            clean build
+
+      - name: Ad-hoc sign and package app
+        id: package
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/DerivedData
+          RELEASE_DIR: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+
+          version="${GITHUB_REF_NAME#v}"
+          if [[ -z "$version" || "$version" == "$GITHUB_REF_NAME" ]]; then
+            echo "Release tags must start with v." >&2
+            exit 1
+          fi
+
+          app="$DERIVED_DATA/Build/Products/Release/Phoenix.app"
+          asset="phoenix-${version}.zip"
+          checksum="phoenix-${version}.sha256"
+
+          test -d "$app"
+          mkdir -p "$RELEASE_DIR"
+
+          # The fork is updated through Homebrew rather than the upstream Sparkle feed.
+          /usr/libexec/PlistBuddy \
+            -c "Set :SUEnableAutomaticChecks false" \
+            "$app/Contents/Info.plist"
+
+          codesign \
+            --force \
+            --deep \
+            --sign - \
+            --options runtime \
+            --timestamp=none \
+            "$app"
+
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+          architectures="$(lipo -archs "$app/Contents/MacOS/Phoenix")"
+          [[ "$architectures" == *arm64* ]]
+          [[ "$architectures" == *x86_64* ]]
+
+          ditto \
+            -c \
+            -k \
+            --sequesterRsrc \
+            --keepParent \
+            "$app" \
+            "$RELEASE_DIR/$asset"
+
+          cd "$RELEASE_DIR"
+          shasum -a 256 "$asset" > "$checksum"
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "asset=$RELEASE_DIR/$asset" >> "$GITHUB_OUTPUT"
+          echo "checksum=$RELEASE_DIR/$checksum" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          ASSET: ${{ steps.package.outputs.asset }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+
+          notes="${RUNNER_TEMP}/release-notes.md"
+          cat > "$notes" <<'EOF'
+          This build is ad-hoc signed and is not notarized by Apple.
+
+          On first launch, macOS may block Phoenix. Open **System Settings → Privacy & Security**, then choose **Open Anyway** for Phoenix. Accessibility permission is also required for window management.
+          EOF
+
+          gh release create "$GITHUB_REF_NAME" \
+            "$ASSET" \
+            "$CHECKSUM" \
+            --verify-tag \
+            --title "Phoenix ${VERSION}" \
+            --generate-notes \
+            --notes-file "$notes"
